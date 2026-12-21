@@ -4,6 +4,7 @@
 
 package org.cef.browser;
 
+import org.cef.CefRequestContextSettings;
 import org.cef.callback.CefNative;
 import org.cef.handler.CefRequestContextHandler;
 import org.cef.misc.StringRef;
@@ -31,26 +32,26 @@ class CefRequestContext_N extends CefRequestContext implements CefNative {
         super();
     }
 
-    static final CefRequestContext_N getGlobalContextNative() {
-        CefRequestContext_N result = null;
-        try {
-            result = CefRequestContext_N.N_GetGlobalContext();
-        } catch (UnsatisfiedLinkError ule) {
-            ule.printStackTrace();
-        }
-
-        if (globalInstance == null) {
-            globalInstance = result;
-        } else if (globalInstance.N_CefHandle == result.N_CefHandle) {
-            result.N_CefRequestContext_DTOR();
+    static synchronized final CefRequestContext_N getGlobalContextNative() {
+        if (globalInstance == null || globalInstance.N_CefHandle == 0) {
+            try {
+                globalInstance = CefRequestContext_N.N_GetGlobalContext();
+            } catch (UnsatisfiedLinkError ule) {
+                ule.printStackTrace();
+            }
         }
         return globalInstance;
     }
 
     static final CefRequestContext_N createNative(CefRequestContextHandler handler) {
+        return createNative(null, handler);
+    }
+
+    static final CefRequestContext_N createNative(
+            CefRequestContextSettings settings, CefRequestContextHandler handler) {
         CefRequestContext_N result = null;
         try {
-            result = CefRequestContext_N.N_CreateContext(handler);
+            result = CefRequestContext_N.N_CreateContext(settings, handler);
         } catch (UnsatisfiedLinkError ule) {
             ule.printStackTrace();
         }
@@ -126,6 +127,7 @@ class CefRequestContext_N extends CefRequestContext implements CefNative {
             return ule.getMessage();
         }
     }
+
     @Override
     public CefRequestContextHandler getHandler() {
         return handler;
@@ -133,16 +135,12 @@ class CefRequestContext_N extends CefRequestContext implements CefNative {
 
     private final static native CefRequestContext_N N_GetGlobalContext();
     private final static native CefRequestContext_N N_CreateContext(
-            CefRequestContextHandler handler);
+            CefRequestContextSettings settings, CefRequestContextHandler handler);
     private final native boolean N_IsGlobal();
-    private final native void N_CefRequestContext_DTOR();
-
-    // -------------------------------------------------------------------------
-    // ADDED: Missing native declarations to fix compilation error
-    // -------------------------------------------------------------------------
     private final native boolean N_HasPreference(String name);
     private final native Object N_GetPreference(String name);
     private final native Map<String, Object> N_GetAllPreferences(boolean includeDefaults);
     private final native boolean N_CanSetPreference(String name);
     private final native String N_SetPreference(String name, Object value);
+    private final native void N_CefRequestContext_DTOR();
 }

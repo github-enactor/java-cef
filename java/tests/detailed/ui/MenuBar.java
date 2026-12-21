@@ -22,8 +22,6 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-// import java.awt.event.ComponentAdapter;
-// import java.awt.event.ComponentEvent;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
 import java.io.File;
@@ -52,7 +50,6 @@ import javax.swing.SwingUtilities;
 import tests.detailed.BrowserFrame;
 import tests.detailed.MainFrame;
 import tests.detailed.dialog.CookieManagerDialog;
-// import tests.detailed.dialog.DevToolsDialog;
 import tests.detailed.dialog.DownloadDialog;
 import tests.detailed.dialog.SearchDialog;
 import tests.detailed.dialog.ShowTextDialog;
@@ -430,6 +427,7 @@ public class MenuBar extends JMenuBar {
 
                         if (reparentButton.getText().equals("Reparent <")) {
                             owner_.removeBrowser(new Runnable() {
+                                @Override
                                 public void run() {
                                     newFrame.add(browser_.getUIComponent(), BorderLayout.CENTER);
                                     newFrame.setBrowser(browser_);
@@ -439,6 +437,7 @@ public class MenuBar extends JMenuBar {
                             });
                         } else {
                             newFrame.removeBrowser(new Runnable() {
+                                @Override
                                 public void run() {
                                     JRootPane rootPane = (JRootPane) owner_.getComponent(0);
                                     Container container = rootPane.getContentPane();

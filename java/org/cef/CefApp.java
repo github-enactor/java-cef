@@ -21,6 +21,12 @@ import javax.swing.Timer;
 
 /**
  * Exposes static methods for managing the global CEF context.
+ *
+ * The optional {@code jcef.library.path} system property selects a single existing
+ * directory for JCEF resource discovery. It does not replace native library loading.
+ * An absent or empty value retains discovery through {@code java.library.path}; an
+ * invalid directory throws {@link IllegalArgumentException}. Explicit settings paths
+ * and the macOS {@code --framework-dir-path} switch take precedence over derived paths.
  */
 public class CefApp extends CefAppHandlerAdapter {
     public final class CefVersion {
@@ -131,6 +137,7 @@ public class CefApp extends CefAppHandlerAdapter {
     private static CefAppHandler appHandler_ = null;
     private static CefAppState state_ = CefAppState.NONE;
     private Timer workTimer_ = null;
+    private boolean shutdownStarted_ = false; // Accessed only on the EDT.
     private HashSet<CefClient> clients_ = new HashSet<CefClient>();
     private CefSettings settings_ = null;
 
@@ -317,8 +324,9 @@ public class CefApp extends CefAppHandlerAdapter {
     public synchronized CefClient createClient() {
         switch (getState()) {
             case NEW:
+                String libraryPath = getJcefLibPath();
                 setState(CefAppState.INITIALIZING);
-                initialize();
+                initialize(libraryPath);
                 // FALL THRU
 
             case INITIALIZING:
@@ -386,13 +394,12 @@ public class CefApp extends CefAppHandlerAdapter {
      * Initialize the context.
      * @return true on success.
      */
-    private final void initialize() {
+    private final void initialize(final String library_path) {
         // Execute on the AWT event dispatching thread.
         try {
             Runnable r = new Runnable() {
                 @Override
                 public void run() {
-                    String library_path = getJcefLibPath();
                     System.out.println("initialize on " + Thread.currentThread()
                             + " with library path " + library_path);
 
@@ -473,15 +480,39 @@ public class CefApp extends CefAppHandlerAdapter {
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
+                if (shutdownStarted_) return;
+                shutdownStarted_ = true;
+                stopMessageLoopTimer();
+
                 System.out.println("shutdown on " + Thread.currentThread());
-
-                // Shutdown native CEF.
                 N_Shutdown();
-
-                setState(CefAppState.TERMINATED);
-                CefApp.self = null;
+                if (!OS.isMacintosh()) finishShutdown();
             }
         });
+    }
+
+    // Called from AppKit after native shutdown. Destroy the context on the EDT,
+    // where it was initialized, before publishing TERMINATED.
+    private void handleNativeShutdownComplete() {
+        SwingUtilities.invokeLater(new Runnable() {
+            @Override
+            public void run() {
+                finishShutdown();
+            }
+        });
+    }
+
+    private void finishShutdown() {
+        N_FinishShutdown();
+        setState(CefAppState.TERMINATED);
+        CefApp.self = null;
+    }
+
+    private void stopMessageLoopTimer() {
+        if (workTimer_ != null) {
+            workTimer_.stop();
+            workTimer_ = null;
+        }
     }
 
     /**
@@ -493,16 +524,13 @@ public class CefApp extends CefAppHandlerAdapter {
         SwingUtilities.invokeLater(new Runnable() {
             @Override
             public void run() {
-                if (getState() == CefAppState.TERMINATED) return;
+                if (shutdownStarted_ || getState() == CefAppState.TERMINATED) return;
 
                 // The maximum number of milliseconds we're willing to wait between
                 // calls to DoMessageLoopWork().
                 final long kMaxTimerDelay = 1000 / 30; // 30fps
 
-                if (workTimer_ != null) {
-                    workTimer_.stop();
-                    workTimer_ = null;
-                }
+                stopMessageLoopTimer();
 
                 if (delay_ms <= 0) {
                     // Execute the work immediately.
@@ -518,9 +546,8 @@ public class CefApp extends CefAppHandlerAdapter {
                     workTimer_ = new Timer((int) timer_delay_ms, new ActionListener() {
                         @Override
                         public void actionPerformed(ActionEvent evt) {
-                            // Timer has timed out.
-                            workTimer_.stop();
-                            workTimer_ = null;
+                            if (shutdownStarted_) return;
+                            stopMessageLoopTimer();
 
                             N_DoMessageLoopWork();
 
@@ -542,6 +569,8 @@ public class CefApp extends CefAppHandlerAdapter {
      * @return True on successful startup.
      */
     public static final boolean startup(String[] args) {
+        // Validate the configured resource directory before loading native code.
+        getJcefLibPath();
         if (OS.isLinux() || OS.isMacintosh()) {
             SystemBootstrap.loadLibrary("jcef");
             return N_Startup(OS.isMacintosh() ? getCefFrameworkPath(args) : null);
@@ -554,6 +583,15 @@ public class CefApp extends CefAppHandlerAdapter {
      * @return The path to the jcef library
      */
     private static final String getJcefLibPath() {
+        String override = System.getProperty("jcef.library.path");
+        if (override != null && !override.isEmpty()) {
+            File directory = new File(override);
+            if (!directory.isDirectory()) {
+                throw new IllegalArgumentException(
+                        "jcef.library.path is not an existing directory: " + override);
+            }
+            return directory.toPath().toAbsolutePath().normalize().toString();
+        }
         String library_path = System.getProperty("java.library.path");
         String[] paths = library_path.split(System.getProperty("path.separator"));
         for (String path : paths) {
@@ -593,6 +631,7 @@ public class CefApp extends CefAppHandlerAdapter {
     private final native boolean N_PreInitialize();
     private final native boolean N_Initialize(CefAppHandler appHandler, CefSettings settings);
     private final native void N_Shutdown();
+    private final native void N_FinishShutdown();
     private final native void N_DoMessageLoopWork();
     private final native CefVersion N_GetVersion();
     private final native boolean N_RegisterSchemeHandlerFactory(
