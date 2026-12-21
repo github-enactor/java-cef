@@ -442,22 +442,22 @@ ScopedJNICallback::ScopedJNICallback(JNIEnv* env, CefRefPtr<CefCallback> obj)
                                    "CefCallback") {}
 
 ScopedJNIResourceReadCallback::ScopedJNIResourceReadCallback(
-    JNIEnv* env,
-    CefRefPtr<CefResourceReadCallback> obj)
-    : ScopedJNIObject<CefResourceReadCallback>(
-          env,
-          obj,
-          "org/cef/callback/CefResourceReadCallback_N",
-          "CefResourceReadCallback") {}
-
+                                    JNIEnv* env,
+                                    CefRefPtr<CefResourceReadCallback> obj)
+                                    : ScopedJNIObject<CefResourceReadCallback>(
+                                          env,
+                                          obj,
+                                          "org/cef/callback/CefResourceReadCallback_N",
+                                          "CefResourceReadCallback") {}
+                                
 ScopedJNIResourceSkipCallback::ScopedJNIResourceSkipCallback(
-    JNIEnv* env,
-    CefRefPtr<CefResourceSkipCallback> obj)
-    : ScopedJNIObject<CefResourceSkipCallback>(
-          env,
-          obj,
-          "org/cef/callback/CefResourceSkipCallback_N",
-          "CefResourceSkipCallback") {}
+                                    JNIEnv* env,
+                                    CefRefPtr<CefResourceSkipCallback> obj)
+                                    : ScopedJNIObject<CefResourceSkipCallback>(
+                                          env,
+                                          obj,
+                                          "org/cef/callback/CefResourceSkipCallback_N",
+                                          "CefResourceSkipCallback") {}
 
 ScopedJNIBoolRef::ScopedJNIBoolRef(JNIEnv* env, bool value)
     : ScopedJNIBase<jobject>(env) {

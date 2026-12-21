@@ -161,7 +161,7 @@ Java_org_cef_callback_CefDragData_1N_N_1GetFilePaths(JNIEnv*,
                                                      jobject,
                                                      jlong,
                                                      jobject);
-
+                                                     
 /*
  * Class:     org_cef_callback_CefDragData_N
  * Method:    N_SetLinkURL

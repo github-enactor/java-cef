@@ -207,6 +207,20 @@ endif()
 
 message(STATUS "Using Python: ${PYTHON_EXECUTABLE}")
 
+#
+# Enactor custom tweak.
+#
+
+# In order to fix the macos compilation issue with latest xcode 
+# cef_mac.h line 63 has been commented. This modified file should be copied from the enactor folder
+
+if(OS_MACOSX)
+  message("MacOS copy cef_mac.h...")
+  execute_process(
+                COMMAND ${CMAKE_COMMAND} -E copy
+                ${CMAKE_SOURCE_DIR}/enactor/cef_mac.h
+                ${CEF_ROOT}/include/internal/cef_mac.h)
+endif()
 
 #
 # Java configuration.
@@ -303,7 +317,12 @@ execute_process(
   RESULT_VARIABLE EXECUTE_RV
   )
 if(NOT EXECUTE_RV STREQUAL "0")
-  message(FATAL_ERROR "Execution failed with unexpected result: ${EXECUTE_RV}")
+  # clang-format is a code-FORMATTING tool, not required to compile jcef. Its
+  # download goes through the vendored gsutil (Python 2 only), which fails on a
+  # host without python2 — e.g. macOS, where Apple removed python2 and the build
+  # runs cmake under python3. Don't fail the whole build over an optional tool:
+  # warn and continue. (EDIAPT-1706 — macOS CEF build on jenkins1.)
+  message(WARNING "clang-format download failed (result ${EXECUTE_RV}); continuing without it (formatting-only tool, not required to build).")
 endif()
 
 
@@ -326,3 +345,14 @@ message(STATUS "Python executable:            ${PYTHON_EXECUTABLE}")
 message(STATUS "Java directory:               ${JAVA_DIR}")
 message(STATUS "JNI libraries:                ${JNI_LIBRARIES}")
 message(STATUS "JNI include directories:      ${JNI_INCLUDE_DIRS}")
+
+# Enactor manifest generation
+
+string(REGEX REPLACE ".*chromium-([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+).*" "\\1"
+       CMAKE_CHROMIUM_VERSION "${CEF_VERSION}")
+
+set(xml_path "${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_FILES_DIRECTORY}/manifest.xml")
+set(chromium.version "${CMAKE_CHROMIUM_VERSION}")
+set(jcef.version "${JCEF_VERSION}")
+configure_file("manifest.xml.in" "manifest.xml")
+

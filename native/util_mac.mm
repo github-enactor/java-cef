@@ -538,7 +538,7 @@ void CefShutdownOnMainThread(JNIEnv* env, jobject app) {
 }
 
 void CefDoMessageLoopWorkOnMainThread() {
-  [[CefHandler class]
+[[CefHandler class]
       performSelector:@selector(doMessageLoopWork)
              onThread:[NSThread mainThread]
            withObject:nil

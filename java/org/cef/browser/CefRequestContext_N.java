@@ -127,7 +127,6 @@ class CefRequestContext_N extends CefRequestContext implements CefNative {
             return ule.getMessage();
         }
     }
-
     @Override
     public CefRequestContextHandler getHandler() {
         return handler;
@@ -137,10 +136,14 @@ class CefRequestContext_N extends CefRequestContext implements CefNative {
     private final static native CefRequestContext_N N_CreateContext(
             CefRequestContextSettings settings, CefRequestContextHandler handler);
     private final native boolean N_IsGlobal();
+    private final native void N_CefRequestContext_DTOR();
+
+    // -------------------------------------------------------------------------
+    // ADDED: Missing native declarations to fix compilation error
+    // -------------------------------------------------------------------------
     private final native boolean N_HasPreference(String name);
     private final native Object N_GetPreference(String name);
     private final native Map<String, Object> N_GetAllPreferences(boolean includeDefaults);
     private final native boolean N_CanSetPreference(String name);
     private final native String N_SetPreference(String name, Object value);
-    private final native void N_CefRequestContext_DTOR();
 }

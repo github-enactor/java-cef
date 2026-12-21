@@ -286,7 +286,7 @@ endif()
 #
 
 if(OS_MAC)
-  # Find the ant executable, including Homebrew paths.
+# Find the ant executable, including Homebrew paths.
   find_program(ANT_EXECUTABLE ant
     HINTS /opt/homebrew/bin /usr/local/bin
     )
@@ -297,6 +297,28 @@ if(OS_MAC)
 
   # Avoid CMP0042 policy errors.
   set(CMAKE_MACOSX_RPATH 1)
+
+
+  if(NOT DEFINED PROJECT_ARCH)
+    message(STATUS "PROJECT_ARCH not defined. Detecting machine architecture.")
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")
+        set(PROJECT_ARCH arm64)
+    elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" OR CMAKE_SYSTEM_PROCESSOR STREQUAL "amd64")
+        set(PROJECT_ARCH x86_64)
+    else()
+        message(FATAL_ERROR "Unsupported machine architecture: ${CMAKE_SYSTEM_PROCESSOR}. Please specify the target architecture using -DPROJECT_ARCH=<arch>")
+    endif()
+  endif()
+
+  message(STATUS "Building for architecture: ${PROJECT_ARCH}")
+
+  if(PROJECT_ARCH STREQUAL "x86_64")
+    set(CMAKE_OSX_ARCHITECTURES x86_64)
+  elseif(PROJECT_ARCH STREQUAL "arm64")
+    set(CMAKE_OSX_ARCHITECTURES arm64)
+  else()
+    message(FATAL_ERROR "Unsupported architecture: ${PROJECT_ARCH}")
+  endif()
 
   # Avoid CMP0068 policy errors.
   if(POLICY CMP0068)
@@ -346,6 +368,14 @@ if(OS_MAC)
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CEF_BINARY_DIR}/Chromium Embedded Framework.framework"
             "${JCEF_APP}/Contents/Frameworks/Chromium Embedded Framework.framework"
+    # Helper apps look for libcef_sandbox.dylib at:
+    # "../../../Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib"
+    # Create the directory structure and copy ONLY the sandbox library (not entire framework).
+    COMMAND ${CMAKE_COMMAND} -E make_directory
+            "${CEF_TARGET_OUT_DIR}/Chromium Embedded Framework.framework/Libraries"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CEF_BINARY_DIR}/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib"
+            "${CEF_TARGET_OUT_DIR}/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib"
     # Copy the JCEF library into the main app bundle.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CEF_TARGET_OUT_DIR}/${JCEF_TARGET_LIBRARY}"
@@ -389,6 +419,20 @@ if(OS_MAC)
       OUTPUT_NAME ${_helper_output_name}
       XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "${JCEF_SIGNING_IDENTITY}"
       )
+    set_target_properties(${JCEF_TARGET} PROPERTIES
+            # XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+            XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ${ENACTOR_CODE_SIGN_IDENTITY}
+            XCODE_ATTRIBUTE_DEVELOPMENT_TEAM ${ENACTOR_DEVELOPMENT_TEAM}
+            # XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME "YES"
+            # XCODE_ATTRIBUTE_OTHER_CODE_SIGN_FLAGS "--deep"
+    )
+    set_target_properties(${JCEF_HELPER_TARGET} PROPERTIES
+            # XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
+            XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY ${ENACTOR_CODE_SIGN_IDENTITY}
+            XCODE_ATTRIBUTE_DEVELOPMENT_TEAM ${ENACTOR_DEVELOPMENT_TEAM}
+            # XCODE_ATTRIBUTE_ENABLE_HARDENED_RUNTIME "YES"
+            # XCODE_ATTRIBUTE_OTHER_CODE_SIGN_FLAGS "--deep"
+    )
 
     # Add the Helper as a dependency of the main executable target.
     add_dependencies(${JCEF_TARGET} "${_helper_target}")
