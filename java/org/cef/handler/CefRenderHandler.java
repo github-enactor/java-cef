@@ -4,6 +4,7 @@
 
 package org.cef.handler;
 
+import org.cef.browser.CefAcceleratedPaintEvent;
 import org.cef.browser.CefBrowser;
 import org.cef.browser.CefPaintEvent;
 import org.cef.callback.CefDragData;
@@ -68,6 +69,45 @@ public interface CefRenderHandler {
             ByteBuffer buffer, int width, int height);
 
     /**
+     * Called when an element has been rendered to the shared texture handle.
+     * This method is only called when CefWindowInfo::shared_texture_enabled is set to true.
+     * Called on the browser process UI thread. Native resources in {@code info}
+     * are valid only during this callback; copying or cloning the metadata does
+     * not retain them. Complete native resource access before returning.
+     * @param browser The browser generating the event.
+     * @param popup True if painting a popup window.
+     * @param dirtyRects Array of dirty regions.
+     * @param info Platform-specific info instance. Expect one of
+     *             {@link CefAcceleratedPaintInfoWin},
+     *             {@link CefAcceleratedPaintInfoMac},
+     *             {@link CefAcceleratedPaintInfoLinux}, or a base
+     *             {@link CefAcceleratedPaintInfo} on unsupported platforms.
+     */
+    public void onAcceleratedPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
+            CefAcceleratedPaintInfo info);
+
+    /**
+     * Add provided listener for accelerated paint events.
+     * Listeners run synchronously within the paint callback and must not retain
+     * native handles or file descriptors for later access.
+     * @param listener Code that gets executed after a frame was rendered with accelerated painting.
+     */
+    public void addOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener);
+
+    /**
+     * Remove existing accelerated paint listeners and replace with provided listener.
+     * The listener follows the same resource lifetime as {@link #onAcceleratedPaint}.
+     * @param listener Code that gets executed after a frame was rendered with accelerated painting.
+     */
+    public void setOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener);
+
+    /**
+     * Remove provided accelerated paint listener.
+     * @param listener Code that gets executed after a frame was rendered with accelerated painting.
+     */
+    public void removeOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener);
+
+    /**
      * Add provided listener.
      * @param listener Code that gets executed after a frame was rendered.
      */
@@ -92,6 +132,12 @@ public interface CefRenderHandler {
      * @return true if the cursor change was handled.
      */
     public boolean onCursorChange(CefBrowser browser, int cursorType);
+
+    /** Handles copied custom cursor data; null retains the predefined cursor path. */
+    public default boolean onCursorChange(
+            CefBrowser browser, int cursorType, CefCursorInfo customCursorInfo) {
+        return onCursorChange(browser, cursorType);
+    }
 
     /**
      * Called when the user starts dragging content in the web view. Contextual

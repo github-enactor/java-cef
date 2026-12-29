@@ -207,6 +207,10 @@ public interface CefBrowser {
 
     /**
      * Load the specified URL in the main frame.
+     * Browser creation is asynchronous. Pass the initial URL to
+     * {@link org.cef.CefClient#createBrowser(String, boolean, boolean)} or wait for
+     * {@link org.cef.handler.CefLifeSpanHandler#onAfterCreated(CefBrowser)} before
+     * calling this method. Calls made before the native browser exists are ignored.
      * @param url The URL to load.
      */
     public void loadURL(String url);
@@ -411,6 +415,14 @@ public interface CefBrowser {
      * @throws UnsupportedOperationException if not supported
      */
     public void setWindowlessFrameRate(int frameRate);
+
+    /**
+     * Send an external begin frame to trigger frame rendering when external begin frame
+     * scheduling is enabled. Use a windowless browser with
+     * {@link org.cef.CefBrowserSettings#external_begin_frame_enabled} set to true,
+     * and call this method at the desired frame rate.
+     */
+    public void sendExternalBeginFrame();
 
     /**
      * Returns the maximum rate in frames per second (fps) that {@code CefRenderHandler::onPaint}

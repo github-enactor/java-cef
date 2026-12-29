@@ -70,6 +70,7 @@ set(JCEF_SRCS
   CefResponse_N.h
   CefSchemeRegistrar_N.cpp
   CefSchemeRegistrar_N.h
+  CefSharedTexture_N.h
   CefURLRequest_N.cpp
   CefURLRequest_N.h
   browser_process_handler.cpp
@@ -112,6 +113,8 @@ set(JCEF_SRCS
   jsdialog_handler.h
   keyboard_handler.cpp
   keyboard_handler.h
+  keyboard_event_utils.cpp
+  keyboard_event_utils.h
   life_span_handler.cpp
   life_span_handler.h
   load_handler.cpp
@@ -148,6 +151,7 @@ set(JCEF_SRCS
   write_handler.h
   )
 set(JCEF_SRCS_LINUX
+  CefSharedTexture_N_linux.cpp
   critical_wait_posix.cpp
   jni_util_linux.cpp
   temp_window_x11.cc
@@ -156,6 +160,8 @@ set(JCEF_SRCS_LINUX
   util_posix.cpp
   )
 set(JCEF_SRCS_MAC
+  CefMacOsIOSurface.h
+  CefMacOsIOSurface_N.mm
   critical_wait_posix.cpp
   temp_window_mac.h
   temp_window_mac.mm
@@ -164,6 +170,7 @@ set(JCEF_SRCS_MAC
   util_posix.cpp
   )
 set(JCEF_SRCS_WINDOWS
+  CefSharedTexture_N_win.cpp
   critical_wait_win.cpp
   jni_util_win.cpp
   jcef_dll.rc
@@ -267,7 +274,6 @@ if(OS_LINUX)
     COMMAND ${CMAKE_COMMAND} -E echo ""
     COMMAND ${CMAKE_COMMAND} -E echo "*** Run the following commands manually to create necessary symlinks ***"
     COMMAND ${CMAKE_COMMAND} -E echo "sudo ln -s ${CEF_RESOURCE_DIR}/icudtl.dat ${JAVA_DIR}/bin/icudtl.dat"
-    COMMAND ${CMAKE_COMMAND} -E echo "sudo ln -s ${CEF_BINARY_DIR}/snapshot_blob.bin ${JAVA_DIR}/bin/snapshot_blob.bin"
     COMMAND ${CMAKE_COMMAND} -E echo "sudo ln -s ${CEF_BINARY_DIR}/v8_context_snapshot.bin ${JAVA_DIR}/bin/v8_context_snapshot.bin"
     COMMAND ${CMAKE_COMMAND} -E echo ""
     VERBATIM
@@ -330,12 +336,12 @@ if(OS_MAC)
   add_library(${JCEF_TARGET} SHARED ${JCEF_RESOURCES_SRCS} ${JCEF_SRCS})
   SET_EXECUTABLE_TARGET_PROPERTIES(${JCEF_TARGET})
   add_dependencies(${JCEF_TARGET} libcef_dll_wrapper)
-  target_link_libraries(${JCEF_TARGET} libcef_dll_wrapper ${CEF_STANDARD_LIBS}  ${JNI_LIBRARIES})
+  target_link_libraries(${JCEF_TARGET} libcef_dll_wrapper ${CEF_STANDARD_LIBS} ${JNI_LIBRARIES} "-framework OpenGL" "-framework QuartzCore")
   target_include_directories(${JCEF_TARGET} PUBLIC ${JNI_INCLUDE_DIRS})
 
-  # Use ad-hoc code signing for the dynamic library (required by Xcode 14+).
+  # Use the same signing identity for Xcode targets and bundled copies.
   set_target_properties(${JCEF_TARGET} PROPERTIES
-    XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-"
+    XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "${JCEF_SIGNING_IDENTITY}"
     )
 
   # Compile flags specific to the JCEF library target.
@@ -370,9 +376,12 @@ if(OS_MAC)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CEF_BINARY_DIR}/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib"
             "${CEF_TARGET_OUT_DIR}/Chromium Embedded Framework.framework/Libraries/libcef_sandbox.dylib"
-    # Copy the JCEF library into the main app bindle.
+    # Copy the JCEF library into the main app bundle.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${CEF_TARGET_OUT_DIR}/${JCEF_TARGET_LIBRARY}"
+            "${JCEF_TARGET_LIBRARY_APP_PATH}"
+    # Xcode signs the target after POST_BUILD, so sign the bundled copy here.
+    COMMAND /usr/bin/codesign --force --sign "${JCEF_SIGNING_IDENTITY}"
             "${JCEF_TARGET_LIBRARY_APP_PATH}"
     VERBATIM
     )
@@ -408,7 +417,7 @@ if(OS_MAC)
     set_target_properties(${_helper_target} PROPERTIES
       MACOSX_BUNDLE_INFO_PLIST ${_helper_info_plist}
       OUTPUT_NAME ${_helper_output_name}
-      XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-"
+      XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "${JCEF_SIGNING_IDENTITY}"
       )
     set_target_properties(${JCEF_TARGET} PROPERTIES
             # XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED "NO"
@@ -435,9 +444,21 @@ if(OS_MAC)
       COMMAND ${CMAKE_COMMAND} -E copy_directory
               "${CEF_TARGET_OUT_DIR}/${_helper_output_name}.app"
               "${JCEF_APP}/Contents/Frameworks/${_helper_output_name}.app"
+      COMMAND /usr/bin/codesign --force --sign "${JCEF_SIGNING_IDENTITY}"
+              "${JCEF_APP}/Contents/Frameworks/${_helper_output_name}.app"
       VERBATIM
       )
   endforeach()
+
+  # Seal the CEF framework and then the app after signing all nested code.
+  add_custom_command(
+    TARGET ${JCEF_TARGET}
+    POST_BUILD
+    COMMAND /usr/bin/codesign --force --sign "${JCEF_SIGNING_IDENTITY}"
+            "${JCEF_APP}/Contents/Frameworks/Chromium Embedded Framework.framework"
+    COMMAND /usr/bin/codesign --force --sign "${JCEF_SIGNING_IDENTITY}" "${JCEF_APP}"
+    VERBATIM
+    )
 endif()
 
 
@@ -456,7 +477,7 @@ if(OS_WINDOWS)
   add_library(${JCEF_TARGET} SHARED ${JCEF_SRCS})
   SET_LIBRARY_TARGET_PROPERTIES(${JCEF_TARGET})
   add_dependencies(${JCEF_TARGET} libcef_dll_wrapper ${JCEF_HELPER_TARGET})
-  target_link_libraries(${JCEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ${JNI_LIBRARIES})
+  target_link_libraries(${JCEF_TARGET} libcef_lib libcef_dll_wrapper ${CEF_STANDARD_LIBS} ${JNI_LIBRARIES} opengl32)
   target_include_directories(${JCEF_TARGET} PUBLIC ${JNI_INCLUDE_DIRS})
 
   # Compile flags specific to the JCEF library target.
@@ -471,4 +492,3 @@ if(OS_WINDOWS)
   COPY_FILES("${JCEF_TARGET}" "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${CEF_TARGET_OUT_DIR}")
   COPY_FILES("${JCEF_TARGET}" "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${CEF_TARGET_OUT_DIR}")
 endif()
-

@@ -17,8 +17,10 @@ import org.cef.callback.CefJSDialogCallback;
 import org.cef.callback.CefMenuModel;
 import org.cef.callback.CefPrintDialogCallback;
 import org.cef.callback.CefPrintJobCallback;
+import org.cef.handler.CefAcceleratedPaintInfo;
 import org.cef.handler.CefClientHandler;
 import org.cef.handler.CefContextMenuHandler;
+import org.cef.handler.CefCursorInfo;
 import org.cef.handler.CefDialogHandler;
 import org.cef.handler.CefDisplayHandler;
 import org.cef.handler.CefDownloadHandler;
@@ -36,12 +38,14 @@ import org.cef.handler.CefResourceRequestHandler;
 import org.cef.handler.CefScreenInfo;
 import org.cef.handler.CefWindowHandler;
 import org.cef.misc.BoolRef;
+import org.cef.misc.CefDraggableRegion;
 import org.cef.misc.CefPrintSettings;
 import org.cef.misc.StringRef;
 import org.cef.network.CefRequest;
 import org.cef.network.CefRequest.TransitionType;
 import org.cef.network.CefResponse;
 import org.cef.network.CefURLRequest;
+import org.cef.security.CefSSLInfo;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -89,6 +93,9 @@ public class CefClient extends CefClientHandler
             if (focusedBrowser_ != null) {
                 Component browserUI = focusedBrowser_.getUIComponent();
                 Object oldUI = evt.getOldValue();
+                // On Linux, native browser focus deactivates the AWT window and
+                // clears its focus owner. Keep browser focus in that case.
+                if (OS.isLinux() && evt.getNewValue() == null) return;
                 if (isPartOf(oldUI, browserUI)) {
                     focusedBrowser_.setFocus(false);
                     focusedBrowser_ = null;
@@ -360,6 +367,17 @@ public class CefClient extends CefClientHandler
         return false;
     }
 
+    @Override
+    public boolean onCursorChange(
+            CefBrowser browser, int cursorType, CefCursorInfo customCursorInfo) {
+        if (browser == null) return false;
+        if (displayHandler_ != null
+                && displayHandler_.onCursorChange(browser, cursorType, customCursorInfo))
+            return true;
+        CefRenderHandler handler = browser.getRenderHandler();
+        return handler != null && handler.onCursorChange(browser, cursorType, customCursorInfo);
+    }
+
     // CefDownloadHandler
 
     public CefClient addDownloadHandler(CefDownloadHandler handler) {
@@ -374,7 +392,7 @@ public class CefClient extends CefClientHandler
     @Override
     public boolean onBeforeDownload(CefBrowser browser, CefDownloadItem downloadItem,
             String suggestedName, CefBeforeDownloadCallback callback) {
-        if (downloadHandler_ != null && browser != null)
+        if (downloadHandler_ != null)
             return downloadHandler_.onBeforeDownload(
                     browser, downloadItem, suggestedName, callback);
         return false;
@@ -383,7 +401,7 @@ public class CefClient extends CefClientHandler
     @Override
     public void onDownloadUpdated(
             CefBrowser browser, CefDownloadItem downloadItem, CefDownloadItemCallback callback) {
-        if (downloadHandler_ != null && browser != null)
+        if (downloadHandler_ != null)
             downloadHandler_.onDownloadUpdated(browser, downloadItem, callback);
     }
 
@@ -403,6 +421,13 @@ public class CefClient extends CefClientHandler
         if (dragHandler_ != null && browser != null)
             return dragHandler_.onDragEnter(browser, dragData, mask);
         return false;
+    }
+
+    @Override
+    public void onDraggableRegionsChanged(
+            CefBrowser browser, CefFrame frame, CefDraggableRegion[] regions) {
+        if (dragHandler_ != null && browser != null)
+            dragHandler_.onDraggableRegionsChanged(browser, frame, regions);
     }
 
     // CefFocusHandler
@@ -458,7 +483,7 @@ public class CefClient extends CefClientHandler
         if (browser == null) return;
 
         focusedBrowser_ = browser;
-        browser.setFocus(true);
+        // Requesting focus again can synchronously reenter this callback.
         if (focusHandler_ != null) focusHandler_.onGotFocus(browser);
     }
 
@@ -769,6 +794,15 @@ public class CefClient extends CefClientHandler
     }
 
     @Override
+    public void onAcceleratedPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
+            CefAcceleratedPaintInfo info) {
+        if (browser == null) return;
+
+        CefRenderHandler realHandler = browser.getRenderHandler();
+        if (realHandler != null) realHandler.onAcceleratedPaint(browser, popup, dirtyRects, info);
+    }
+
+    @Override
     public void addOnPaintListener(Consumer<CefPaintEvent> listener) {}
 
     @Override
@@ -776,6 +810,15 @@ public class CefClient extends CefClientHandler
 
     @Override
     public void removeOnPaintListener(Consumer<CefPaintEvent> listener) {}
+
+    @Override
+    public void addOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {}
+
+    @Override
+    public void setOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {}
+
+    @Override
+    public void removeOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {}
 
     @Override
     public boolean startDragging(CefBrowser browser, CefDragData dragData, int mask, int x, int y) {
@@ -848,6 +891,15 @@ public class CefClient extends CefClientHandler
             CefBrowser browser, ErrorCode cert_error, String request_url, CefCallback callback) {
         if (requestHandler_ != null)
             return requestHandler_.onCertificateError(browser, cert_error, request_url, callback);
+        return false;
+    }
+
+    @Override
+    public boolean onCertificateError(CefBrowser browser, ErrorCode cert_error, String request_url,
+            CefSSLInfo sslInfo, CefCallback callback) {
+        if (requestHandler_ != null)
+            return requestHandler_.onCertificateError(
+                    browser, cert_error, request_url, sslInfo, callback);
         return false;
     }
 

@@ -51,7 +51,7 @@ void SetJNIStringRef(JNIEnv* env,
                      const CefString& initValue);
 
 // Create a new String value.
-jstring NewJNIString(JNIEnv* env, const std::string& str);
+jstring NewJNIString(JNIEnv* env, const CefString& str);
 
 // Retrieve a String value.
 CefString GetJNIString(JNIEnv* env, jstring jstr);
@@ -182,6 +182,11 @@ bool SetJNIFieldBoolean(JNIEnv* env,
                         jobject obj,
                         const char* field_name,
                         int value);
+bool SetJNIFieldLong(JNIEnv* env,
+                     jclass cls,
+                     jobject obj,
+                     const char* field_name,
+                     jlong value);
 
 // Retrieve the static int value stored in the |field_name| field of |cls|.
 bool GetJNIFieldStaticInt(JNIEnv* env,

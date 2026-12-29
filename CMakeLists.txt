@@ -35,9 +35,9 @@
 #     libgtk3.0-dev     (required by the cefclient target only)
 #
 # - MacOS requirements:
-#   Xcode 13.5 to 16.4 building on MacOS 12.0 (Monterey) or newer. The Xcode
-#   command-line tools must also be installed. Newer Xcode versions may not have
-#   been been tested and are not recommended.
+#   Xcode 16 to 27 building on MacOS 14.5 (Sonoma) or newer, using a macOS
+#   version supported by the selected Xcode release. The Xcode command-line
+#   tools must also be installed. The deployment target is MacOS 13.0 (Ventura).
 #
 # - Windows requirements:
 #   Visual Studio 2022 building on Windows 10 or newer. Windows 10/11 64-bit is
@@ -56,8 +56,8 @@
 # > cd path/to/java-cef/src
 # > mkdir jcef_build && cd jcef_build
 #
-# To perform a Linux build using a 32-bit CEF binary distribution on a 32-bit
-# Linux platform or a 64-bit CEF binary distribution on a 64-bit Linux platform:
+# To perform a Linux build using a matching CEF binary distribution and native
+# toolchain (x86-64, ARM64 or ARM; 32-bit Intel Linux is unsupported):
 #   Using Unix Makefiles:
 #     > cmake -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Debug ..
 #     > make -j4
@@ -106,6 +106,12 @@
 #     > cmake -G "Ninja" -DCMAKE_BUILD_TYPE=Debug ..
 #     > ninja
 
+# To perform a Windows ARM64 build, use the ARM64 Visual Studio toolchain:
+#     > cmake -G "Visual Studio 17 2022" -A ARM64 ..
+#     > cmake --build . --config Debug
+# With Ninja, use vcvarsamd64_arm64.bat before configuring.
+# Native Linux ARM64/ARM toolchains select linuxarm64/linuxarm automatically.
+
 #
 # Shared configuration.
 #
@@ -129,35 +135,12 @@ set_property(GLOBAL PROPERTY OS_FOLDERS ON)
 
 # Specify the CEF distribution version.
 if(NOT DEFINED CEF_VERSION)
-  set(CEF_VERSION "146.0.10+g8219561+chromium-146.0.7680.179")
+  set(CEF_VERSION "158.0.6+g23f1736+chromium-158.0.8127.89")
 endif()
 
-# Determine the platform.
-if("${CMAKE_SYSTEM_NAME}" STREQUAL "Darwin")
-  if("${PROJECT_ARCH}" STREQUAL "arm64")
-    set(CEF_PLATFORM "macosarm64")
-  elseif("${PROJECT_ARCH}" STREQUAL "x86_64")
-    set(CEF_PLATFORM "macosx64")
-  elseif("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "arm64")
-    set(PROJECT_ARCH "arm64")
-    set(CEF_PLATFORM "macosarm64")
-  else()
-    set(PROJECT_ARCH "x86_64")
-    set(CEF_PLATFORM "macosx64")
-  endif()
-elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Linux")
-  if(CMAKE_SIZEOF_VOID_P MATCHES 8)
-    set(CEF_PLATFORM "linux64")
-  else()
-    set(CEF_PLATFORM "linux32")
-  endif()
-elseif("${CMAKE_SYSTEM_NAME}" STREQUAL "Windows")
-  if(CMAKE_SIZEOF_VOID_P MATCHES 8)
-    set(CEF_PLATFORM "windows64")
-  else()
-    set(CEF_PLATFORM "windows32")
-  endif()
-endif()
+# Determine the target architecture and matching CEF binary distribution.
+include(cmake/JcefPlatform.cmake)
+jcef_configure_platform()
 
 # Add this project's cmake/ directory to the module path.
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
@@ -170,7 +153,24 @@ DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${CMAKE_SOURCE_DIR}/third_party/
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} "${CEF_ROOT}/cmake")
 
 # Load the CEF configuration (executes FindCEF.cmake).
+if(APPLE)
+  # Preserve the configured identity; CEF clears it when loading its settings.
+  set(JCEF_SIGNING_IDENTITY "${CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY}")
+endif()
 find_package(CEF REQUIRED)
+if(APPLE)
+  if(NOT "${JCEF_SIGNING_IDENTITY}" STREQUAL "")
+    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "${JCEF_SIGNING_IDENTITY}")
+  elseif(CMAKE_GENERATOR STREQUAL "Xcode" AND
+         XCODE_VERSION VERSION_GREATER_EQUAL 27 AND
+         "${CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY}" STREQUAL "")
+    # Xcode 27 requires a nonempty identity for automatic signing.
+    set(CMAKE_XCODE_ATTRIBUTE_CODE_SIGN_IDENTITY "-")
+  endif()
+  if("${JCEF_SIGNING_IDENTITY}" STREQUAL "")
+    set(JCEF_SIGNING_IDENTITY "-")
+  endif()
+endif()
 
 
 #
@@ -186,13 +186,23 @@ if(NOT PYTHON_EXECUTABLE)
   unset(PYTHON_EXECUTABLE)
 
   # Find the python interpreter.
-  find_package(PythonInterp)
+  find_package(PythonInterp 3.9)
 
   if(NOT ${PYTHONINTERP_FOUND})
     message(FATAL_ERROR "A Python installation is required. Set the "
                         "PYTHON_EXECUTABLE environment variable to explicitly "
                         "specify the Python executable path.")
   endif()
+endif()
+
+execute_process(
+  COMMAND "${PYTHON_EXECUTABLE}" -c
+          "import sys; sys.exit(0 if (3, 9) <= sys.version_info[:2] < (3, 15) else 1)"
+  RESULT_VARIABLE PYTHON_VERSION_RESULT
+  )
+if(NOT PYTHON_VERSION_RESULT STREQUAL "0")
+  message(FATAL_ERROR "Python 3.9 through 3.14 is required. Set the "
+                      "PYTHON_EXECUTABLE environment variable to a supported interpreter.")
 endif()
 
 message(STATUS "Using Python: ${PYTHON_EXECUTABLE}")
@@ -216,7 +226,8 @@ endif()
 # Java configuration.
 #
 
-# Minimum required Java version.
+# Supported JDK versions: 7 through 25, subject to platform requirements in
+# docs/branches_and_building.md. Specify the minimum for dependency discovery.
 set(JDK_MIN_VERSION 1.7)
 
 set(JAVA_FATAL_ERROR "A Java installation is required. Set the JAVA_HOME "

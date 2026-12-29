@@ -19,16 +19,20 @@ import org.cef.CefBrowserSettings;
 import org.cef.CefClient;
 import org.cef.OS;
 import org.cef.callback.CefDragData;
+import org.cef.handler.CefAcceleratedPaintInfo;
+import org.cef.handler.CefCursorInfo;
 import org.cef.handler.CefRenderHandler;
 import org.cef.handler.CefScreenInfo;
 
 import java.awt.Component;
 import java.awt.Cursor;
+import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GraphicsConfiguration;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.Toolkit;
 import java.awt.datatransfer.StringSelection;
 import java.awt.dnd.DnDConstants;
 import java.awt.dnd.DragGestureEvent;
@@ -49,6 +53,7 @@ import java.awt.event.MouseWheelListener;
 import java.awt.geom.AffineTransform;
 import java.awt.image.AffineTransformOp;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.lang.ClassNotFoundException;
 import java.lang.IllegalAccessException;
 import java.lang.IllegalArgumentException;
@@ -88,6 +93,9 @@ class CefBrowserOsr extends CefBrowser_N implements CefRenderHandler {
     private boolean isTransparent_;
 
     private CopyOnWriteArrayList<Consumer<CefPaintEvent>> onPaintListeners =
+            new CopyOnWriteArrayList<>();
+
+    private CopyOnWriteArrayList<Consumer<CefAcceleratedPaintEvent>> onAcceleratedPaintListeners =
             new CopyOnWriteArrayList<>();
 
     CefBrowserOsr(CefClient client, String url, boolean transparent, CefRequestContext context,
@@ -379,6 +387,22 @@ class CefBrowserOsr extends CefBrowser_N implements CefRenderHandler {
     }
 
     @Override
+    public void addOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {
+        onAcceleratedPaintListeners.add(listener);
+    }
+
+    @Override
+    public void setOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {
+        onAcceleratedPaintListeners.clear();
+        onAcceleratedPaintListeners.add(listener);
+    }
+
+    @Override
+    public void removeOnAcceleratedPaintListener(Consumer<CefAcceleratedPaintEvent> listener) {
+        onAcceleratedPaintListeners.remove(listener);
+    }
+
+    @Override
     public void onPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
             ByteBuffer buffer, int width, int height) {
         // if window is closing, canvas_ or opengl context could be null
@@ -410,6 +434,40 @@ class CefBrowserOsr extends CefBrowser_N implements CefRenderHandler {
     }
 
     @Override
+    public void onAcceleratedPaint(CefBrowser browser, boolean popup, Rectangle[] dirtyRects,
+            CefAcceleratedPaintInfo info) {
+        // If window is closing, canvas_ or opengl context could be null
+        final GLContext context = canvas_ != null ? canvas_.getContext() : null;
+
+        if (context == null) {
+            return;
+        }
+
+        // This result can occur due to GLContext re-initialization when changing displays.
+        if (context.makeCurrent() == GLContext.CONTEXT_NOT_CURRENT) {
+            return;
+        }
+
+        try {
+            renderer_.onAcceleratedPaint(canvas_.getGL().getGL2(), popup, dirtyRects, info);
+        } finally {
+            context.release();
+        }
+        SwingUtilities.invokeLater(new Runnable() {
+            public void run() {
+                canvas_.display();
+            }
+        });
+        if (!onAcceleratedPaintListeners.isEmpty()) {
+            CefAcceleratedPaintEvent paintEvent =
+                    new CefAcceleratedPaintEvent(browser, popup, dirtyRects, info);
+            for (Consumer<CefAcceleratedPaintEvent> l : onAcceleratedPaintListeners) {
+                l.accept(paintEvent);
+            }
+        }
+    }
+
+    @Override
     public boolean onCursorChange(CefBrowser browser, final int cursorType) {
         SwingUtilities.invokeLater(new Runnable() {
             public void run() {
@@ -418,6 +476,58 @@ class CefBrowserOsr extends CefBrowser_N implements CefRenderHandler {
         });
 
         // OSR always handles the cursor change.
+        return true;
+    }
+
+    private static BufferedImage createCursorImage(CefCursorInfo info, int width, int height) {
+        BufferedImage source =
+                new BufferedImage(info.width, info.height, BufferedImage.TYPE_INT_ARGB_PRE);
+        int[] pixels = ((DataBufferInt) source.getRaster().getDataBuffer()).getData();
+        byte[] bgra = info.getBGRA();
+        for (int i = 0; i < pixels.length; i++) {
+            int offset = i * 4;
+            pixels[i] = ((bgra[offset + 3] & 255) << 24) | ((bgra[offset + 2] & 255) << 16)
+                    | ((bgra[offset + 1] & 255) << 8) | (bgra[offset] & 255);
+        }
+        if (width == info.width && height == info.height) return source;
+        BufferedImage scaled = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB_PRE);
+        Graphics2D graphics = scaled.createGraphics();
+        try {
+            graphics.drawImage(source, 0, 0, width, height, null);
+        } finally {
+            graphics.dispose();
+        }
+        return scaled;
+    }
+
+    private static Point cursorHotspot(CefCursorInfo info, int width, int height) {
+        return new Point(
+                Math.min(width - 1, (int) Math.round((double) info.hotspotX * width / info.width)),
+                Math.min(height - 1,
+                        (int) Math.round((double) info.hotspotY * height / info.height)));
+    }
+
+    @Override
+    public boolean onCursorChange(
+            CefBrowser browser, final int cursorType, final CefCursorInfo info) {
+        if (info == null) return onCursorChange(browser, cursorType);
+        SwingUtilities.invokeLater(() -> {
+            Cursor cursor = new Cursor(cursorType);
+            try {
+                Toolkit toolkit = Toolkit.getDefaultToolkit();
+                int width = Math.max(1, Math.round(info.width / info.imageScaleFactor));
+                int height = Math.max(1, Math.round(info.height / info.imageScaleFactor));
+                Dimension best = toolkit.getBestCursorSize(width, height);
+                if (best.width > 0 && best.height > 0) {
+                    cursor = toolkit.createCustomCursor(
+                            createCursorImage(info, best.width, best.height),
+                            cursorHotspot(info, best.width, best.height), "CEF custom cursor");
+                }
+            } catch (RuntimeException error) {
+                System.err.println("Cannot create CEF custom cursor: " + error);
+            }
+            canvas_.setCursor(cursor);
+        });
         return true;
     }
 
